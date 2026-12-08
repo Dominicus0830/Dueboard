@@ -1,0 +1,120 @@
+name: CI/CD
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+# 같은 브랜치 배포가 겹치지 않게 한다.
+concurrency:
+  group: ci-cd-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  # 1) 테스트: 네트워크·API 키 없이 돈다. 여기서 실패하면 아래 job은 전부 건너뛴다.
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: cargo test
+        run: cargo test --locked
+
+  # 2) 이미지 빌드: OCI ARM 서버용 arm64 이미지. PR에서는 빌드/배포하지 않는다.
+  build:
+    needs: test
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/arm64
+          push: true
+          build-args: APP_VERSION=${{ github.sha }}
+          tags: |
+            ${{ secrets.DOCKERHUB_USERNAME }}/dueboard:${{ github.sha }}
+            ${{ secrets.DOCKERHUB_USERNAME }}/dueboard:latest
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  # 3) 배포: 새 이미지로 바꾸고 /health가 새 커밋을 보고할 때까지 기다린다. 아니면 이전 이미지로 되돌린다.
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Deploy over SSH
+        uses: appleboy/ssh-action@v1
+        env:
+          IMAGE: ${{ secrets.DOCKERHUB_USERNAME }}/dueboard
+          TAG: ${{ github.sha }}
+          HOST_PORT: ${{ vars.HOST_PORT || '8080' }}
+          FACTCHAT_API_KEY: ${{ secrets.FACTCHAT_API_KEY }}
+          CANVAS_TOKEN: ${{ secrets.CANVAS_TOKEN }}
+          CANVAS_ICS_URL: ${{ secrets.CANVAS_ICS_URL }}
+          APP_PASSWORD: ${{ secrets.APP_PASSWORD }}
+          LLM_MODEL: ${{ vars.LLM_MODEL || 'gpt-4o-mini' }}
+        with:
+          host: ${{ secrets.SSH_HOST }}
+          username: ${{ secrets.SSH_USER }}
+          key: ${{ secrets.SSH_KEY }}
+          envs: IMAGE,TAG,HOST_PORT,FACTCHAT_API_KEY,CANVAS_TOKEN,CANVAS_ICS_URL,APP_PASSWORD,LLM_MODEL
+          script: |
+            set -eu
+            APP=dueboard
+            DIR="$HOME/dueboard"
+            mkdir -p "$DIR" && chmod 700 "$DIR"
+
+            # 비밀값은 권한 600 파일로만 컨테이너에 넘긴다 (명령줄/이미지에 남지 않게).
+            umask 077
+            {
+              echo "FACTCHAT_API_KEY=${FACTCHAT_API_KEY}"
+              echo "CANVAS_TOKEN=${CANVAS_TOKEN}"
+              echo "CANVAS_ICS_URL=${CANVAS_ICS_URL}"
+              echo "APP_PASSWORD=${APP_PASSWORD}"
+              echo "LLM_MODEL=${LLM_MODEL}"
+            } > "$DIR/app.env"
+
+            PREV=$(docker inspect -f '{{.Config.Image}}' "$APP" 2>/dev/null || true)
+            echo "previous image: ${PREV:-none}"
+            docker pull "$IMAGE:$TAG"
+
+            run() {
+              docker run -d --name "$APP" --restart unless-stopped \
+                -p "$HOST_PORT:8080" \
+                -v dueboard-data:/data \
+                --env-file "$DIR/app.env" \
+                "$1"
+            }
+
+            docker rm -f "$APP" 2>/dev/null || true
+            run "$IMAGE:$TAG"
+
+            for i in $(seq 1 30); do
+              BODY=$(curl -fsS "http://127.0.0.1:$HOST_PORT/health" 2>/dev/null || true)
+              if echo "$BODY" | grep -q '"status":"ok"' && echo "$BODY" | grep -q "\"version\":\"$TAG\""; then
+                echo "deployed $TAG"
+                echo "$BODY"
+                docker image prune -f >/dev/null || true
+                exit 0
+              fi
+              sleep 2
+            done
+
+            echo "health check failed for $TAG, rolling back"
+            docker logs --tail 50 "$APP" || true
+            docker rm -f "$APP" || true
+            if [ -n "$PREV" ]; then
+              run "$PREV"
+              echo "rolled back to $PREV"
+            fi
+            exit 1
