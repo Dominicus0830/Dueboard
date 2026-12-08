@@ -1,3 +1,4 @@
+pub mod app;
 pub mod canvas;
 pub mod domain;
 pub mod fallback;
