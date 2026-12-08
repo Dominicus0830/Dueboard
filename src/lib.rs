@@ -1,3 +1,4 @@
+pub mod canvas;
 pub mod domain;
 pub mod fallback;
 pub mod ics;
