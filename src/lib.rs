@@ -1,5 +1,6 @@
 pub mod domain;
 pub mod fallback;
+pub mod ics;
 pub mod merge;
 pub mod status;
 pub mod validate;
