@@ -1,8 +1,12 @@
+pub mod app;
 pub mod canvas;
+pub mod db;
 pub mod domain;
 pub mod fallback;
 pub mod html;
 pub mod ics;
+pub mod llm;
 pub mod merge;
+pub mod sources;
 pub mod status;
 pub mod validate;

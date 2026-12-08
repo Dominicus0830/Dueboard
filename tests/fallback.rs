@@ -4,7 +4,12 @@ use dueboard::domain::{Announcement, Kind, Source};
 use dueboard::fallback::extract;
 
 fn ann_at(text: &str, posted: chrono::DateTime<chrono::FixedOffset>) -> Announcement {
-    Announcement { key: "a".into(), course: "확률".into(), posted_at: posted, text: text.into() }
+    Announcement {
+        key: "a".into(),
+        course: "확률".into(),
+        posted_at: posted,
+        text: text.into(),
+    }
 }
 fn ann(text: &str) -> Announcement {
     ann_at(text, at(2026, 12, 1, 9, 0))
@@ -71,7 +76,9 @@ fn text_without_dates_gives_nothing() {
 
 #[test]
 fn each_line_with_a_date_becomes_an_item_titled_by_that_line() {
-    let items = extract(&ann("공지입니다\n- 과제 4: 12/10\n- 기말: 12월 16일 오전 10시\n감사합니다"));
+    let items = extract(&ann(
+        "공지입니다\n- 과제 4: 12/10\n- 기말: 12월 16일 오전 10시\n감사합니다",
+    ));
     assert_eq!(items.len(), 2);
     assert_eq!(items[0].title, "과제 4: 12/10");
     assert_eq!(items[1].title, "기말: 12월 16일 오전 10시");

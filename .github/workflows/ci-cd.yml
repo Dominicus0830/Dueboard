@@ -1,0 +1,103 @@
+name: CI/CD
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+# 같은 브랜치 배포가 겹치지 않게 한다.
+concurrency:
+  group: ci-cd-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  # 1) 테스트: GitHub 러너에서, 네트워크·API 키 없이 돈다.
+  #    여기서 실패하면 아래 build·deploy는 실행되지 않는다(skipped).
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: cargo test
+        run: cargo test --locked
+
+  # 2) 이미지 빌드: 내 PC(self-hosted runner, Docker Desktop)에서 커밋 SHA 태그로 빌드.
+  #    PR에서는 빌드/배포하지 않는다.
+  build:
+    needs: test
+    if: github.event_name != 'pull_request'
+    runs-on: self-hosted
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      - uses: actions/checkout@v4
+      - name: docker build
+        run: |
+          $ErrorActionPreference = 'Continue'
+          docker build --build-arg "APP_VERSION=$env:GITHUB_SHA" -t "dueboard:$env:GITHUB_SHA" .
+          if ($LASTEXITCODE -ne 0) { Write-Host "docker build failed"; exit 1 }
+          exit 0
+
+  # 3) 배포: 새 이미지로 컨테이너 교체.
+  #    /health가 새 커밋을 보고할 때까지 기다리고, 아니면 이전 이미지로 되돌린다.
+  deploy:
+    needs: build
+    runs-on: self-hosted
+    env:
+      TAG: ${{ github.sha }}
+      HOST_PORT: ${{ vars.HOST_PORT || '8080' }}
+      # 비밀값은 환경 변수로만 넘기고, docker run에는 이름만 적는다 (명령줄에 값이 안 남음).
+      FACTCHAT_API_KEY: ${{ secrets.FACTCHAT_API_KEY }}
+      CANVAS_TOKEN: ${{ secrets.CANVAS_TOKEN }}
+      CANVAS_ICS_URL: ${{ secrets.CANVAS_ICS_URL }}
+      APP_PASSWORD: ${{ secrets.APP_PASSWORD }}
+      LLM_MODEL: ${{ vars.LLM_MODEL }}
+      LLM_BASE_URL: ${{ vars.LLM_BASE_URL }}
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      - name: Deploy to Docker Desktop
+        run: |
+          $ErrorActionPreference = 'Continue'
+          $image = "dueboard:$($env:TAG)"
+
+          $prev = docker ps -a --filter "name=^dueboard$" --format "{{.Image}}"
+          Write-Host "previous image: $prev"
+
+          function Start-App([string]$img) {
+            docker run -d --name dueboard --restart unless-stopped `
+              -p "$($env:HOST_PORT):8080" `
+              -v dueboard-data:/data `
+              -e FACTCHAT_API_KEY -e CANVAS_TOKEN -e CANVAS_ICS_URL `
+              -e APP_PASSWORD -e LLM_MODEL -e LLM_BASE_URL `
+              $img | Out-Null
+          }
+
+          docker rm -f dueboard 2>$null | Out-Null
+          Start-App $image
+
+          for ($i = 0; $i -lt 40; $i++) {
+            try {
+              $h = Invoke-RestMethod -Uri "http://localhost:$($env:HOST_PORT)/health" -TimeoutSec 3
+              if ($h.status -eq 'ok' -and $h.version -eq $env:TAG) {
+                Write-Host "deployed $($env:TAG)"
+                $h | ConvertTo-Json
+                exit 0
+              }
+            } catch { }
+            Start-Sleep -Seconds 2
+          }
+
+          Write-Host "health check failed for $($env:TAG), rolling back"
+          docker logs --tail 50 dueboard
+          docker rm -f dueboard 2>$null | Out-Null
+          if ($prev) {
+            Start-App $prev
+            Write-Host "rolled back to $prev"
+          }
+          exit 1

@@ -6,7 +6,7 @@ use chrono::{DateTime, Utc};
 use regex::Regex;
 use serde::Deserialize;
 
-use crate::domain::{kst, Announcement, Item, Kind, Source};
+use crate::domain::{Announcement, Item, Kind, Source, kst};
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Course {
@@ -67,7 +67,10 @@ pub fn parse_assignments(json: &str, course: &str) -> Result<Vec<Item>, String> 
             let due = a.due_at?.with_timezone(&kst());
             let submitted = a.submission.as_ref().is_some_and(|s| {
                 s.submitted_at.is_some()
-                    || matches!(s.workflow_state.as_deref(), Some("submitted" | "graded" | "pending_review"))
+                    || matches!(
+                        s.workflow_state.as_deref(),
+                        Some("submitted" | "graded" | "pending_review")
+                    )
             });
             Some(Item {
                 key: format!("canvas:{}", a.id),
@@ -84,12 +87,20 @@ pub fn parse_assignments(json: &str, course: &str) -> Result<Vec<Item>, String> 
         .collect())
 }
 
-pub fn parse_announcements(json: &str, courses: &HashMap<u64, String>) -> Result<Vec<Announcement>, String> {
+pub fn parse_announcements(
+    json: &str,
+    courses: &HashMap<u64, String>,
+) -> Result<Vec<Announcement>, String> {
     let raw: Vec<RawAnnouncement> = serde_json::from_str(json).map_err(json_err)?;
     Ok(raw
         .into_iter()
         .filter_map(|a| {
-            let course_id: u64 = a.context_code.as_deref()?.strip_prefix("course_")?.parse().ok()?;
+            let course_id: u64 = a
+                .context_code
+                .as_deref()?
+                .strip_prefix("course_")?
+                .parse()
+                .ok()?;
             let course = courses.get(&course_id)?.clone();
             let posted_at = a.posted_at?.with_timezone(&kst());
             let body = strip_html(a.message.as_deref().unwrap_or(""));
@@ -100,7 +111,12 @@ pub fn parse_announcements(json: &str, courses: &HashMap<u64, String>) -> Result
                 .copied()
                 .collect::<Vec<_>>()
                 .join("\n");
-            Some(Announcement { key: format!("canvas-ann:{}", a.id), course, posted_at, text })
+            Some(Announcement {
+                key: format!("canvas-ann:{}", a.id),
+                course,
+                posted_at,
+                text,
+            })
         })
         .collect())
 }
@@ -123,10 +139,15 @@ pub fn strip_html(s: &str) -> String {
         .replace("&quot;", "\"")
         .replace("&#39;", "'")
         .replace("&amp;", "&");
-    s.lines().map(str::trim).filter(|l| !l.is_empty()).collect::<Vec<_>>().join("\n")
+    s.lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
-static TOKEN_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(access_token=)[^&#]+").expect("valid"));
+static TOKEN_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(access_token=)[^&#]+").expect("valid"));
 static FEED_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(/feeds/calendars/)[^/?#]+").expect("valid"));
 

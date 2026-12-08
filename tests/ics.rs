@@ -40,7 +40,10 @@ fn utc_time_is_converted_to_kst_and_course_comes_from_brackets() {
     assert_eq!(a.key, "ics:event-assignment-12345");
     assert_eq!(a.kind, Kind::Assignment);
     assert_eq!(a.source, Source::Ics);
-    assert_eq!(a.url.as_deref(), Some("https://e-campus.khu.ac.kr/courses/1/assignments/12345"));
+    assert_eq!(
+        a.url.as_deref(),
+        Some("https://e-campus.khu.ac.kr/courses/1/assignments/12345")
+    );
 }
 
 #[test]

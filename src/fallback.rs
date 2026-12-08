@@ -3,7 +3,7 @@ use std::sync::LazyLock;
 use chrono::{DateTime, Datelike, Duration, FixedOffset, NaiveDate, NaiveTime, TimeZone};
 use regex::Regex;
 
-use crate::domain::{kst, Announcement, Item, Kind, Source};
+use crate::domain::{Announcement, Item, Kind, Source, kst};
 
 const MAX_TITLE_CHARS: usize = 40;
 
@@ -67,12 +67,18 @@ fn extract_sentence(sentence: &str, ann: &Announcement, out: &mut Vec<Item>) {
         } else {
             (None, num("m3"), num("d3"))
         };
-        let (Some(month), Some(day)) = (month, day) else { continue };
+        let (Some(month), Some(day)) = (month, day) else {
+            continue;
+        };
 
-        let Some(date) = resolve_date(year, month, day, ann.posted_at) else { continue };
+        let Some(date) = resolve_date(year, month, day, ann.posted_at) else {
+            continue;
+        };
         let time = parse_time(&sentence[m.end()..])
             .unwrap_or_else(|| NaiveTime::from_hms_opt(23, 59, 0).expect("valid"));
-        let Some(due) = kst().from_local_datetime(&date.and_time(time)).single() else { continue };
+        let Some(due) = kst().from_local_datetime(&date.and_time(time)).single() else {
+            continue;
+        };
 
         let title = make_title(sentence);
         out.push(Item {
@@ -90,7 +96,12 @@ fn extract_sentence(sentence: &str, ann: &Announcement, out: &mut Vec<Item>) {
 }
 
 /// 연도가 없으면 공지 연도를 쓰되, 공지일보다 30일 넘게 과거면 다음 해로 본다.
-fn resolve_date(year: Option<i32>, month: u32, day: u32, posted: DateTime<FixedOffset>) -> Option<NaiveDate> {
+fn resolve_date(
+    year: Option<i32>,
+    month: u32,
+    day: u32,
+    posted: DateTime<FixedOffset>,
+) -> Option<NaiveDate> {
     if let Some(y) = year {
         return NaiveDate::from_ymd_opt(y, month, day);
     }
@@ -138,7 +149,16 @@ pub fn guess_kind(text: &str) -> Kind {
         Kind::Extension
     } else if has(&["시험", "고사", "퀴즈", "quiz", "exam", "midterm", "final"]) {
         Kind::Exam
-    } else if has(&["과제", "제출", "마감", "레포트", "보고서", "assignment", "homework", "hw"]) {
+    } else if has(&[
+        "과제",
+        "제출",
+        "마감",
+        "레포트",
+        "보고서",
+        "assignment",
+        "homework",
+        "hw",
+    ]) {
         Kind::Assignment
     } else {
         Kind::Other
