@@ -1,5 +1,6 @@
 pub mod app;
 pub mod canvas;
+pub mod db;
 pub mod domain;
 pub mod fallback;
 pub mod html;
