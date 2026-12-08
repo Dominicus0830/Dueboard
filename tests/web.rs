@@ -1,12 +1,12 @@
 mod common;
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
-use axum::body::Body;
-use axum::http::{header, Request, StatusCode};
 use axum::Router;
+use axum::body::Body;
+use axum::http::{Request, StatusCode, header};
 use common::at;
-use dueboard::app::{open_state, router, sync_now, AppConfig, Deps};
+use dueboard::app::{AppConfig, Deps, open_state, router, sync_now};
 use dueboard::llm::{LlmConfig, LlmRequest};
 use dueboard::sources::{FetchRequest, SourceConfig};
 use http_body_util::BodyExt;
@@ -20,7 +20,11 @@ fn wrap(content: &str) -> String {
 
 fn config(key: Option<&str>, password: Option<&str>, sources: SourceConfig) -> AppConfig {
     AppConfig {
-        llm: LlmConfig { api_key: key.map(String::from), base_url: "https://llm.test/v1".into(), model: "m".into() },
+        llm: LlmConfig {
+            api_key: key.map(String::from),
+            base_url: "https://llm.test/v1".into(),
+            model: "m".into(),
+        },
         sources,
         app_password: password.map(String::from),
         version: "test-sha".into(),
@@ -33,7 +37,13 @@ struct Harness {
     state: Arc<dueboard::app::AppState>,
 }
 
-fn harness_at(db: &str, key: Option<&str>, password: Option<&str>, sources: SourceConfig, fetch_reply: fn(&FetchRequest) -> Result<String, String>) -> Harness {
+fn harness_at(
+    db: &str,
+    key: Option<&str>,
+    password: Option<&str>,
+    sources: SourceConfig,
+    fetch_reply: fn(&FetchRequest) -> Result<String, String>,
+) -> Harness {
     let llm_calls = Arc::new(AtomicUsize::new(0));
     let c = llm_calls.clone();
     let deps = Deps {
@@ -45,7 +55,11 @@ fn harness_at(db: &str, key: Option<&str>, password: Option<&str>, sources: Sour
         clock: Arc::new(|| at(2026, 12, 10, 9, 0)),
     };
     let state = open_state(config(key, password, sources), db, deps).expect("state");
-    Harness { app: router(state.clone()), llm_calls, state }
+    Harness {
+        app: router(state.clone()),
+        llm_calls,
+        state,
+    }
 }
 
 fn no_fetch(_: &FetchRequest) -> Result<String, String> {
@@ -77,7 +91,9 @@ fn post_form(path: &str, form: &str) -> Request<Body> {
 fn enc(s: &str) -> String {
     s.bytes()
         .map(|b| match b {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => (b as char).to_string(),
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                (b as char).to_string()
+            }
             _ => format!("%{b:02X}"),
         })
         .collect()
@@ -103,12 +119,18 @@ async fn dashboard_requires_password_when_set() {
     assert_eq!(status, StatusCode::UNAUTHORIZED);
 
     // "me:pw" base64
-    let req = Request::get("/").header(header::AUTHORIZATION, "Basic bWU6cHc=").body(Body::empty()).unwrap();
+    let req = Request::get("/")
+        .header(header::AUTHORIZATION, "Basic bWU6cHc=")
+        .body(Body::empty())
+        .unwrap();
     let (status, _) = send(&h.app, req).await;
     assert_eq!(status, StatusCode::OK);
 
     // "me:no" base64
-    let req = Request::get("/").header(header::AUTHORIZATION, "Basic bWU6bm8=").body(Body::empty()).unwrap();
+    let req = Request::get("/")
+        .header(header::AUTHORIZATION, "Basic bWU6bm8=")
+        .body(Body::empty())
+        .unwrap();
     let (status, _) = send(&h.app, req).await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
 }
@@ -116,7 +138,11 @@ async fn dashboard_requires_password_when_set() {
 #[tokio::test]
 async fn pasted_announcement_is_extracted_by_llm_and_shown() {
     let h = harness(Some("k"), None);
-    let form = format!("course={}&text={}", enc("미분방정식"), enc("기말고사는 12월 14일 오후 3시에 봅니다."));
+    let form = format!(
+        "course={}&text={}",
+        enc("미분방정식"),
+        enc("기말고사는 12월 14일 오후 3시에 봅니다.")
+    );
     let (status, _) = send(&h.app, post_form("/announcements", &form)).await;
     assert!(status.is_redirection() || status.is_success(), "{status}");
 
@@ -130,7 +156,11 @@ async fn pasted_announcement_is_extracted_by_llm_and_shown() {
 #[tokio::test]
 async fn same_announcement_pasted_twice_calls_llm_once() {
     let h = harness(Some("k"), None);
-    let form = format!("course={}&text={}", enc("미분방정식"), enc("기말고사는 12월 14일 오후 3시에 봅니다."));
+    let form = format!(
+        "course={}&text={}",
+        enc("미분방정식"),
+        enc("기말고사는 12월 14일 오후 3시에 봅니다.")
+    );
     send(&h.app, post_form("/announcements", &form)).await;
     send(&h.app, post_form("/announcements", &form)).await;
     assert_eq!(h.llm_calls.load(Ordering::SeqCst), 1);
@@ -139,7 +169,11 @@ async fn same_announcement_pasted_twice_calls_llm_once() {
 #[tokio::test]
 async fn without_key_the_regex_fallback_still_works() {
     let h = harness(None, None);
-    let form = format!("course={}&text={}", enc("확률"), enc("과제 5는 12/12 까지 제출"));
+    let form = format!(
+        "course={}&text={}",
+        enc("확률"),
+        enc("과제 5는 12/12 까지 제출")
+    );
     send(&h.app, post_form("/announcements", &form)).await;
     let (_, page) = send(&h.app, get("/")).await;
     assert!(page.contains("공지(규칙)"));
@@ -150,7 +184,11 @@ async fn without_key_the_regex_fallback_still_works() {
 #[tokio::test]
 async fn script_in_announcement_is_escaped_on_the_page() {
     let h = harness(None, None);
-    let form = format!("course={}&text={}", enc("확률"), enc("<script>alert(1)</script> 과제 12/12"));
+    let form = format!(
+        "course={}&text={}",
+        enc("확률"),
+        enc("<script>alert(1)</script> 과제 12/12")
+    );
     send(&h.app, post_form("/announcements", &form)).await;
     let (_, page) = send(&h.app, get("/")).await;
     assert!(!page.contains("<script>alert(1)"));
@@ -173,12 +211,27 @@ async fn cross_site_form_post_is_rejected() {
 #[tokio::test]
 async fn marking_done_moves_item_to_done() {
     let h = harness(None, None);
-    let form = format!("course={}&text={}", enc("확률"), enc("과제 5는 12/12 까지 제출"));
+    let form = format!(
+        "course={}&text={}",
+        enc("확률"),
+        enc("과제 5는 12/12 까지 제출")
+    );
     send(&h.app, post_form("/announcements", &form)).await;
     let (_, page) = send(&h.app, get("/")).await;
     assert!(!page.contains("class=\"item done\""));
-    let key = page.split("name=\"key\" value=\"").nth(1).unwrap().split('"').next().unwrap().to_string();
-    send(&h.app, post_form("/items/done", &format!("key={}", enc(&key)))).await;
+    let key = page
+        .split("name=\"key\" value=\"")
+        .nth(1)
+        .unwrap()
+        .split('"')
+        .next()
+        .unwrap()
+        .to_string();
+    send(
+        &h.app,
+        post_form("/items/done", &format!("key={}", enc(&key))),
+    )
+    .await;
     let (_, page) = send(&h.app, get("/")).await;
     assert!(page.contains("class=\"item done\""));
 }
@@ -190,7 +243,11 @@ async fn data_survives_a_restart_with_the_same_db_file() {
     let db = db.to_str().unwrap();
     {
         let h = harness_at(db, None, None, SourceConfig::default(), no_fetch);
-        let form = format!("course={}&text={}", enc("확률"), enc("과제 5는 12/12 까지 제출"));
+        let form = format!(
+            "course={}&text={}",
+            enc("확률"),
+            enc("과제 5는 12/12 까지 제출")
+        );
         send(&h.app, post_form("/announcements", &form)).await;
     }
     let h = harness_at(db, None, None, SourceConfig::default(), no_fetch);
@@ -212,7 +269,11 @@ fn canvas_fetch(req: &FetchRequest) -> Result<String, String> {
 
 #[tokio::test]
 async fn sync_pulls_canvas_and_extracts_each_announcement_once() {
-    let sources = SourceConfig { canvas_base: Some("https://e.test".into()), canvas_token: Some("t".into()), ics_url: None };
+    let sources = SourceConfig {
+        canvas_base: Some("https://e.test".into()),
+        canvas_token: Some("t".into()),
+        ics_url: None,
+    };
     let h = harness_at(":memory:", Some("k"), None, sources, canvas_fetch);
     sync_now(&h.state).await;
     sync_now(&h.state).await;

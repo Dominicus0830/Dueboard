@@ -1,9 +1,10 @@
+#![allow(clippy::type_complexity)]
 mod common;
 use std::sync::{Arc, Mutex};
 
 use common::at;
 use dueboard::domain::Source;
-use dueboard::sources::{collect, FetchRequest, Mode, SourceConfig};
+use dueboard::sources::{FetchRequest, Mode, SourceConfig, collect};
 
 const BASE: &str = "https://e.khu.test";
 
@@ -24,7 +25,10 @@ const ICS: &str = "BEGIN:VCALENDAR\nBEGIN:VEVENT\nDTSTART:20261212T145900Z\nSUMM
 /// URL 경로로 답을 고르는 가짜 fetch. 받은 요청을 기록한다.
 fn fake(
     routes: Vec<(&'static str, Result<&'static str, &'static str>)>,
-) -> (Arc<Mutex<Vec<FetchRequest>>>, impl Fn(&FetchRequest) -> Result<String, String>) {
+) -> (
+    Arc<Mutex<Vec<FetchRequest>>>,
+    impl Fn(&FetchRequest) -> Result<String, String>,
+) {
     let seen = Arc::new(Mutex::new(Vec::new()));
     let s = seen.clone();
     let f = move |req: &FetchRequest| {
@@ -57,12 +61,19 @@ fn canvas_mode_collects_all_courses_and_announcements() {
     assert_eq!(out.announcements[0].course, "미분방정식");
 
     let reqs = seen.lock().unwrap();
-    let ann_req = reqs.iter().find(|r| r.url.contains("announcements")).unwrap();
+    let ann_req = reqs
+        .iter()
+        .find(|r| r.url.contains("announcements"))
+        .unwrap();
     assert!(ann_req.url.contains("context_codes[]=course_1"));
     assert!(ann_req.url.contains("context_codes[]=course_2"));
     assert!(ann_req.url.contains("start_date=2026-11-08"));
     for r in reqs.iter() {
-        assert!(!r.url.contains("TOKEN123"), "token leaked into url {}", r.url);
+        assert!(
+            !r.url.contains("TOKEN123"),
+            "token leaked into url {}",
+            r.url
+        );
         assert_eq!(r.token.as_deref(), Some("TOKEN123"));
     }
 }
@@ -131,7 +142,11 @@ fn errors_never_contain_secrets() {
 #[test]
 fn non_calendar_reply_is_reported() {
     let (_, f) = fake(vec![("/feeds/calendars/", Ok("<html>로그인</html>"))]);
-    let cfg = SourceConfig { canvas_base: None, canvas_token: None, ics_url: Some("https://e.khu.test/feeds/calendars/u.ics".into()) };
+    let cfg = SourceConfig {
+        canvas_base: None,
+        canvas_token: None,
+        ics_url: Some("https://e.khu.test/feeds/calendars/u.ics".into()),
+    };
     let out = collect(&cfg, at(2026, 12, 8, 10, 0), &f);
     assert!(out.items.is_empty());
     assert_eq!(out.errors.len(), 1);
@@ -140,7 +155,11 @@ fn non_calendar_reply_is_reported() {
 #[test]
 fn nothing_configured_means_manual_mode() {
     let (seen, f) = fake(vec![]);
-    let cfg = SourceConfig { canvas_base: None, canvas_token: None, ics_url: None };
+    let cfg = SourceConfig {
+        canvas_base: None,
+        canvas_token: None,
+        ics_url: None,
+    };
     let out = collect(&cfg, at(2026, 12, 8, 10, 0), &f);
     assert_eq!(out.mode, Mode::Manual);
     assert!(out.items.is_empty() && out.errors.is_empty());

@@ -3,7 +3,10 @@ use std::collections::BTreeSet;
 use crate::domain::{Item, Kind};
 
 fn normalize(s: &str) -> String {
-    s.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect()
+    s.chars()
+        .filter(|c| c.is_alphanumeric())
+        .flat_map(char::to_lowercase)
+        .collect()
 }
 
 fn numbers(s: &str) -> BTreeSet<String> {
@@ -20,8 +23,11 @@ pub fn similar_title(a: &str, b: &str) -> bool {
     if na.is_empty() || nb.is_empty() {
         return false;
     }
-    let (short, long, short_raw, long_raw) =
-        if na.chars().count() <= nb.chars().count() { (&na, &nb, a, b) } else { (&nb, &na, b, a) };
+    let (short, long, short_raw, long_raw) = if na.chars().count() <= nb.chars().count() {
+        (&na, &nb, a, b)
+    } else {
+        (&nb, &na, b, a)
+    };
     long.contains(short.as_str()) && numbers(short_raw).is_subset(&numbers(long_raw))
 }
 
@@ -49,7 +55,9 @@ pub fn merge(base: Vec<Item>, mut extracted: Vec<Item>) -> Vec<Item> {
     for e in extracted {
         if e.kind == Kind::Extension {
             let target = out.iter_mut().find(|r| {
-                r.kind != Kind::Extension && same_course(&r.course, &e.course) && similar_title(&r.title, &e.title)
+                r.kind != Kind::Extension
+                    && same_course(&r.course, &e.course)
+                    && similar_title(&r.title, &e.title)
             });
             if let Some(r) = target {
                 if e.due > r.due {

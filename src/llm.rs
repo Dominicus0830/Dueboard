@@ -5,11 +5,11 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 use crate::domain::{Announcement, Item, Source};
 use crate::fallback;
-use crate::validate::{validate, RawItem, Reason};
+use crate::validate::{RawItem, Reason, validate};
 
 #[derive(Debug, Clone)]
 pub struct LlmConfig {
@@ -21,7 +21,10 @@ pub struct LlmConfig {
 impl LlmConfig {
     /// 키가 비어 있거나 공백뿐이면 없는 것으로 본다.
     pub fn key(&self) -> Option<&str> {
-        self.api_key.as_deref().map(str::trim).filter(|k| !k.is_empty())
+        self.api_key
+            .as_deref()
+            .map(str::trim)
+            .filter(|k| !k.is_empty())
     }
 }
 
@@ -126,14 +129,21 @@ impl Metrics {
 /// OpenAI 호환 응답에서 항목 목록을 꺼낸다. 형식이 틀리면 None (재시도 대상).
 pub fn parse_reply(body: &str) -> Option<Vec<RawItem>> {
     let outer: Value = serde_json::from_str(body).ok()?;
-    let content = outer.get("choices")?.get(0)?.get("message")?.get("content")?.as_str()?;
+    let content = outer
+        .get("choices")?
+        .get(0)?
+        .get("message")?
+        .get("content")?
+        .as_str()?;
     let content = strip_fences(content);
 
     let value: Value = serde_json::from_str(content).ok().or_else(|| {
         // 앞뒤에 설명 문장이 붙은 경우 가장 바깥 JSON만 잘라 본다.
         let start = content.find(['{', '['])?;
         let end = content.rfind(['}', ']'])?;
-        (end > start).then(|| serde_json::from_str(&content[start..=end]).ok()).flatten()
+        (end > start)
+            .then(|| serde_json::from_str(&content[start..=end]).ok())
+            .flatten()
     })?;
 
     let arr = match value {
@@ -185,7 +195,11 @@ where
     F: Fn(&LlmRequest) -> Result<String, String> + Send + Sync,
 {
     pub fn new(cfg: LlmConfig, transport: F, metrics: Arc<Metrics>) -> Self {
-        Self { cfg, transport, metrics }
+        Self {
+            cfg,
+            transport,
+            metrics,
+        }
     }
 
     pub fn extract(&self, ann: &Announcement) -> Outcome {
@@ -194,7 +208,10 @@ where
         };
 
         let req = LlmRequest {
-            url: format!("{}/chat/completions", self.cfg.base_url.trim_end_matches('/')),
+            url: format!(
+                "{}/chat/completions",
+                self.cfg.base_url.trim_end_matches('/')
+            ),
             api_key: key.to_string(),
             body: json!({
                 "model": self.cfg.model,
@@ -212,13 +229,19 @@ where
                 Metrics::inc(&self.metrics.llm_retries, 1);
             }
             Metrics::inc(&self.metrics.llm_calls, 1);
-            let parsed = (self.transport)(&req).ok().and_then(|body| parse_reply(&body));
+            let parsed = (self.transport)(&req)
+                .ok()
+                .and_then(|body| parse_reply(&body));
             match parsed {
                 Some(raw) => {
                     let v = validate(&raw, ann, Source::Llm);
                     self.metrics.add_discarded(&v.discarded);
                     Metrics::inc(&self.metrics.items_from_llm, v.items.len() as u64);
-                    return Outcome { items: v.items, discarded: v.discarded, method: Method::Llm };
+                    return Outcome {
+                        items: v.items,
+                        discarded: v.discarded,
+                        method: Method::Llm,
+                    };
                 }
                 None => Metrics::inc(&self.metrics.llm_failures, 1),
             }
@@ -230,7 +253,11 @@ where
         Metrics::inc(&self.metrics.fallbacks, 1);
         let items = fallback::extract(ann);
         Metrics::inc(&self.metrics.items_from_fallback, items.len() as u64);
-        Outcome { items, discarded: vec![], method: Method::Fallback(reason) }
+        Outcome {
+            items,
+            discarded: vec![],
+            method: Method::Fallback(reason),
+        }
     }
 }
 
@@ -248,7 +275,9 @@ pub fn http_transport() -> impl Fn(&LlmRequest) -> Result<String, String> + Send
             .send()
             .map_err(|e| format!("LLM 요청 실패: {}", e.without_url()))?;
         let status = resp.status();
-        let text = resp.text().map_err(|e| format!("LLM 응답 읽기 실패: {}", e.without_url()))?;
+        let text = resp
+            .text()
+            .map_err(|e| format!("LLM 응답 읽기 실패: {}", e.without_url()))?;
         if !status.is_success() {
             return Err(format!("LLM HTTP {status}"));
         }

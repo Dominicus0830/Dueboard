@@ -2,7 +2,7 @@ use chrono::{Datelike, Duration, NaiveDate, NaiveTime, TimeZone};
 use regex::Regex;
 use serde::Deserialize;
 
-use crate::domain::{kst, Announcement, Item, Kind, Source};
+use crate::domain::{Announcement, Item, Kind, Source, kst};
 
 /// LLM이 돌려준 항목 하나 (검증 전).
 #[derive(Debug, Clone, Deserialize, PartialEq)]
@@ -64,7 +64,11 @@ pub fn validate(raw: &[RawItem], ann: &Announcement, source: Source) -> Validate
         match check(r, &text, ann) {
             Ok(due) => {
                 let title: String = r.title.trim().chars().take(MAX_TITLE_CHARS).collect();
-                let kind = r.kind.as_deref().and_then(Kind::parse).unwrap_or(Kind::Other);
+                let kind = r
+                    .kind
+                    .as_deref()
+                    .and_then(Kind::parse)
+                    .unwrap_or(Kind::Other);
                 out.items.push(Item {
                     key: format!("{}:{}", ann.key, idx),
                     course: ann.course.clone(),
@@ -103,7 +107,8 @@ fn check(
         Some(t) => NaiveTime::parse_from_str(t, "%H:%M").map_err(|_| Reason::BadDate)?,
     };
 
-    let day_re = Regex::new(&format!(r"(^|[^0-9])0?{}([^0-9]|$)", date.day())).expect("valid regex");
+    let day_re =
+        Regex::new(&format!(r"(^|[^0-9])0?{}([^0-9]|$)", date.day())).expect("valid regex");
     if !day_re.is_match(&evidence) {
         return Err(Reason::DateNotInEvidence);
     }

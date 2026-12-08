@@ -62,7 +62,10 @@ fn announcements_get_course_name_and_plain_text() {
     assert_eq!(anns[0].key, "canvas-ann:5");
     assert_eq!(anns[0].course, "미분방정식(02)");
     assert_eq!(anns[0].posted_at, at(2026, 12, 1, 10, 0));
-    assert_eq!(anns[0].text, "기말 안내\n기말고사는 12월 14일입니다.\n장소: 101&102호");
+    assert_eq!(
+        anns[0].text,
+        "기말 안내\n기말고사는 12월 14일입니다.\n장소: 101&102호"
+    );
 }
 
 #[test]
