@@ -82,16 +82,19 @@ cargo run       # DB_PATH=./dev.db cargo run 으로 로컬 실행
 
 `push → test → build → deploy`. 테스트가 실패하면 build·deploy는 실행되지 않는다.
 
-- test, build: GitHub 러너(`ubuntu-latest`)에서 실행. 이미지는 Docker Hub에 `<id>/dueboard:<커밋SHA>`로 올라간다.
-- deploy: **내 PC의 self-hosted runner**에서 실행. Docker Desktop으로 컨테이너를 교체하고 `/health`가 `status: ok`와 **새 커밋 SHA**를 보고할 때까지 기다린다. 아니면 이전 이미지로 되돌린다.
+| job | 실행 위치 | 하는 일 |
+|---|---|---|
+| test | GitHub 러너 (`ubuntu-latest`) | `cargo test --locked` (키·네트워크 없이) |
+| build | 내 PC (self-hosted runner) | `docker build -t dueboard:<커밋SHA>` |
+| deploy | 내 PC (self-hosted runner) | 컨테이너 교체 → `/health`가 `status: ok`와 **새 커밋 SHA**를 보고할 때까지 대기 → 실패하면 이전 이미지로 롤백 |
 
 **Settings → Secrets and variables → Actions**
 
 | Secret | 용도 |
 |---|---|
-| `DOCKERHUB_USERNAME`, `DOCKERHUB_TOKEN` | 이미지 push / pull |
 | `FACTCHAT_API_KEY` | 배포 단계에서만 컨테이너로 전달 (테스트에는 안 씀) |
-| `APP_PASSWORD`, `CANVAS_TOKEN`, `CANVAS_ICS_URL` | 컨테이너 환경 변수 (선택) |
+| `APP_PASSWORD` | 대시보드 비밀번호 |
+| `CANVAS_TOKEN`, `CANVAS_ICS_URL` | 선택 |
 
 | Variable (선택) | 기본값 |
 |---|---|

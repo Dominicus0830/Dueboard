@@ -13,7 +13,8 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  # 1) 테스트: 네트워크·API 키 없이 돈다. 여기서 실패하면 아래 job은 전부 건너뛴다.
+  # 1) 테스트: GitHub 러너에서, 네트워크·API 키 없이 돈다.
+  #    여기서 실패하면 아래 build·deploy는 실행되지 않는다(skipped).
   test:
     runs-on: ubuntu-latest
     steps:
@@ -23,36 +24,30 @@ jobs:
       - name: cargo test
         run: cargo test --locked
 
-  # 2) 이미지 빌드 후 Docker Hub에 push. PR에서는 빌드/배포하지 않는다.
+  # 2) 이미지 빌드: 내 PC(self-hosted runner, Docker Desktop)에서 커밋 SHA 태그로 빌드.
+  #    PR에서는 빌드/배포하지 않는다.
   build:
     needs: test
     if: github.event_name != 'pull_request'
-    runs-on: ubuntu-latest
+    runs-on: self-hosted
+    defaults:
+      run:
+        shell: powershell
     steps:
       - uses: actions/checkout@v4
-      - uses: docker/setup-buildx-action@v3
-      - uses: docker/login-action@v3
-        with:
-          username: ${{ secrets.DOCKERHUB_USERNAME }}
-          password: ${{ secrets.DOCKERHUB_TOKEN }}
-      - uses: docker/build-push-action@v6
-        with:
-          context: .
-          push: true
-          build-args: APP_VERSION=${{ github.sha }}
-          tags: |
-            ${{ secrets.DOCKERHUB_USERNAME }}/dueboard:${{ github.sha }}
-            ${{ secrets.DOCKERHUB_USERNAME }}/dueboard:latest
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+      - name: docker build
+        run: |
+          $ErrorActionPreference = 'Continue'
+          docker build --build-arg "APP_VERSION=$env:GITHUB_SHA" -t "dueboard:$env:GITHUB_SHA" .
+          if ($LASTEXITCODE -ne 0) { Write-Host "docker build failed"; exit 1 }
+          exit 0
 
-  # 3) 배포: 내 PC(Docker Desktop)의 self-hosted runner에서 새 이미지로 교체.
+  # 3) 배포: 새 이미지로 컨테이너 교체.
   #    /health가 새 커밋을 보고할 때까지 기다리고, 아니면 이전 이미지로 되돌린다.
   deploy:
     needs: build
     runs-on: self-hosted
     env:
-      IMAGE: ${{ secrets.DOCKERHUB_USERNAME }}/dueboard
       TAG: ${{ github.sha }}
       HOST_PORT: ${{ vars.HOST_PORT || '8080' }}
       # 비밀값은 환경 변수로만 넘기고, docker run에는 이름만 적는다 (명령줄에 값이 안 남음).
@@ -69,13 +64,10 @@ jobs:
       - name: Deploy to Docker Desktop
         run: |
           $ErrorActionPreference = 'Continue'
-          $image = "$($env:IMAGE):$($env:TAG)"
+          $image = "dueboard:$($env:TAG)"
 
           $prev = docker ps -a --filter "name=^dueboard$" --format "{{.Image}}"
           Write-Host "previous image: $prev"
-
-          docker pull $image
-          if ($LASTEXITCODE -ne 0) { Write-Host "pull failed"; exit 1 }
 
           function Start-App([string]$img) {
             docker run -d --name dueboard --restart unless-stopped `
