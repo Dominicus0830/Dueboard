@@ -78,26 +78,28 @@ cargo run       # DB_PATH=./dev.db cargo run 으로 로컬 실행
 
 호출 수·실패·재시도·대체 횟수·버린 항목(사유별)은 대시보드 아래와 `/ops`에서 볼 수 있다.
 
-## 배포 (GitHub Actions)
+## 배포 (GitHub Actions → 내 PC의 Docker Desktop)
 
-`push → test → build(arm64) → deploy`. 테스트가 실패하면 build·deploy는 실행되지 않는다.
-deploy는 `/health`가 `status: ok`와 **새 커밋 SHA**를 보고할 때까지 기다리고, 아니면 이전 이미지로 되돌린다.
+`push → test → build → deploy`. 테스트가 실패하면 build·deploy는 실행되지 않는다.
+
+- test, build: GitHub 러너(`ubuntu-latest`)에서 실행. 이미지는 Docker Hub에 `<id>/dueboard:<커밋SHA>`로 올라간다.
+- deploy: **내 PC의 self-hosted runner**에서 실행. Docker Desktop으로 컨테이너를 교체하고 `/health`가 `status: ok`와 **새 커밋 SHA**를 보고할 때까지 기다린다. 아니면 이전 이미지로 되돌린다.
 
 **Settings → Secrets and variables → Actions**
 
 | Secret | 용도 |
 |---|---|
-| `DOCKERHUB_USERNAME`, `DOCKERHUB_TOKEN` | 이미지 push |
-| `SSH_HOST`, `SSH_USER`, `SSH_KEY` | 서버 접속 |
+| `DOCKERHUB_USERNAME`, `DOCKERHUB_TOKEN` | 이미지 push / pull |
 | `FACTCHAT_API_KEY` | 배포 단계에서만 컨테이너로 전달 (테스트에는 안 씀) |
-| `APP_PASSWORD`, `CANVAS_TOKEN`, `CANVAS_ICS_URL` | 컨테이너 환경 변수 |
+| `APP_PASSWORD`, `CANVAS_TOKEN`, `CANVAS_ICS_URL` | 컨테이너 환경 변수 (선택) |
 
 | Variable (선택) | 기본값 |
 |---|---|
 | `HOST_PORT` | `8080` |
-| `LLM_MODEL` | `gpt-4o-mini` |
+| `LLM_MODEL`, `LLM_BASE_URL` | 앱 기본값 |
 
-서버에는 Docker와 curl이 있어야 한다. build job은 GitHub의 arm64 러너(`ubuntu-24.04-arm`, 공개 저장소 무료)를 쓴다.
+**self-hosted runner 준비 (Windows)**: Settings → Actions → Runners → New self-hosted runner → Windows의 명령을 그대로 실행하고, Docker Desktop을 켠 상태에서 `run.cmd`를 띄워 둔다.
+PR에서는 build·deploy가 돌지 않으므로 외부 PR 코드가 내 PC에서 실행되지 않는다.
 
 ## 제출 전 체크
 
