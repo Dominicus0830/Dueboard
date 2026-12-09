@@ -244,3 +244,22 @@ fn reason_codes_are_stable_strings() {
     assert_eq!(Reason::EmptyTitle.as_str(), "empty_title");
     assert_eq!(Reason::OutOfRange.as_str(), "out_of_range");
 }
+
+// 리뷰 지적(정확성): 날짜의 '일'만 근거에 있으면 통과해서, 월이 틀린 날짜도 받아들였음.
+#[test]
+fn month_and_day_must_both_match_a_date_in_the_evidence() {
+    let text = "과제 3은 12월 5일까지 제출하세요";
+    let ev = "과제 3은 12월 5일까지 제출하세요";
+    let out = validate(
+        &[
+            raw("과제 3", "2026-12-12", None, "assignment", ev),
+            raw("과제 3", "2027-03-05", None, "assignment", ev),
+            raw("과제 3", "2026-12-05", None, "assignment", ev),
+        ],
+        &ann(text),
+        Source::Llm,
+    );
+    assert_eq!(out.discarded, vec![(0, Reason::DateNotInEvidence), (1, Reason::DateNotInEvidence)]);
+    assert_eq!(out.items.len(), 1);
+    assert_eq!(out.items[0].due, at(2026, 12, 5, 23, 59));
+}
