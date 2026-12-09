@@ -259,7 +259,13 @@ fn month_and_day_must_both_match_a_date_in_the_evidence() {
         &ann(text),
         Source::Llm,
     );
-    assert_eq!(out.discarded, vec![(0, Reason::DateNotInEvidence), (1, Reason::DateNotInEvidence)]);
+    assert_eq!(
+        out.discarded,
+        vec![
+            (0, Reason::DateNotInEvidence),
+            (1, Reason::DateNotInEvidence)
+        ]
+    );
     assert_eq!(out.items.len(), 1);
     assert_eq!(out.items[0].due, at(2026, 12, 5, 23, 59));
 }
