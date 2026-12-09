@@ -284,3 +284,16 @@ async fn sync_pulls_canvas_and_extracts_each_announcement_once() {
     let (_, health) = send(&h.app, get("/health")).await;
     assert!(health.contains("canvas_api"));
 }
+
+// 리뷰 지적(보안): /items/done·/items/hide의 key 길이 제한이 없어 거대한 key가 DB에 영구 저장됨.
+#[tokio::test]
+async fn oversized_item_key_is_rejected_and_not_stored() {
+    let h = harness(None, None);
+    let huge = "a".repeat(10_000);
+    for path in ["/items/hide", "/items/done"] {
+        let (status, _) = send(&h.app, post_form(path, &format!("key={huge}"))).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{path}");
+    }
+    let (_, ops) = send(&h.app, get("/ops")).await;
+    assert!(!ops.contains(&huge));
+}
