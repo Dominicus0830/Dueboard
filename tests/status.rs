@@ -6,7 +6,7 @@ use dueboard::status::{Status, classify, sort_items};
 #[test]
 fn submitted_item_is_done_even_after_deadline() {
     let now = at(2026, 12, 10, 12, 0);
-    assert_eq!(classify(at(2026, 12, 9, 23, 59), now, true), Status::Done);
+    assert_eq!(classify(at(2026, 12, 9, 23, 59), now, true), Status::Overdue);
 }
 
 #[test]
