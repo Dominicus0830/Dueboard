@@ -1,8 +1,8 @@
 use chrono::{Datelike, Duration, NaiveDate, NaiveTime, TimeZone};
-use regex::Regex;
 use serde::Deserialize;
 
 use crate::domain::{Announcement, Item, Kind, Source, kst};
+use crate::fallback::month_day_pairs;
 
 /// LLM이 돌려준 항목 하나 (검증 전).
 #[derive(Debug, Clone, Deserialize, PartialEq)]
@@ -107,18 +107,17 @@ fn check(
         Some(t) => NaiveTime::parse_from_str(t, "%H:%M").map_err(|_| Reason::BadDate)?,
     };
 
-    let day_re =
-        Regex::new(&format!(r"(^|[^0-9])0?{}([^0-9]|$)", date.day())).expect("valid regex");
-    if !day_re.is_match(&evidence) {
-        return Err(Reason::DateNotInEvidence);
-    }
-
     let due = kst()
         .from_local_datetime(&date.and_time(time))
         .single()
         .ok_or(Reason::BadDate)?;
     if due < ann.posted_at - Duration::days(7) || due > ann.posted_at + Duration::days(365) {
         return Err(Reason::OutOfRange);
+    }
+
+    // 근거 문장 안의 날짜(월·일)와 정확히 맞아야 한다. '일'만 맞는 숫자는 인정하지 않는다.
+    if !month_day_pairs(&evidence).contains(&(date.month(), date.day())) {
+        return Err(Reason::DateNotInEvidence);
     }
     Ok(due)
 }
