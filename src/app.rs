@@ -382,19 +382,39 @@ struct KeyForm {
     key: String,
 }
 
-async fn mark_done(State(st): State<Arc<AppState>>, Form(f): Form<KeyForm>) -> Redirect {
+/// 일정 키 최대 길이. 실제 키는 `canvas:123`, `paste:<16자리>:r0` 정도라 200자면 충분하다.
+const MAX_KEY_CHARS: usize = 200;
+
+fn key_ok(key: &str) -> bool {
+    !key.is_empty() && key.chars().count() <= MAX_KEY_CHARS
+}
+
+fn bad_key() -> Response {
+    (StatusCode::BAD_REQUEST, "잘못된 일정 키").into_response()
+}
+
+async fn mark_done(State(st): State<Arc<AppState>>, Form(f): Form<KeyForm>) -> Response {
+    if !key_ok(&f.key) {
+        return bad_key();
+    }
     let _ = st.db().set_done(&f.key, true);
-    Redirect::to("/")
+    Redirect::to("/").into_response()
 }
 
-async fn mark_undone(State(st): State<Arc<AppState>>, Form(f): Form<KeyForm>) -> Redirect {
+async fn mark_undone(State(st): State<Arc<AppState>>, Form(f): Form<KeyForm>) -> Response {
+    if !key_ok(&f.key) {
+        return bad_key();
+    }
     let _ = st.db().set_done(&f.key, false);
-    Redirect::to("/")
+    Redirect::to("/").into_response()
 }
 
-async fn hide_item(State(st): State<Arc<AppState>>, Form(f): Form<KeyForm>) -> Redirect {
+async fn hide_item(State(st): State<Arc<AppState>>, Form(f): Form<KeyForm>) -> Response {
+    if !key_ok(&f.key) {
+        return bad_key();
+    }
     let _ = st.db().hide(&f.key);
-    Redirect::to("/")
+    Redirect::to("/").into_response()
 }
 
 // ---------- 화면 ----------
