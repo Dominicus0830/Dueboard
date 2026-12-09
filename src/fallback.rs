@@ -35,6 +35,34 @@ static TIME_RE: LazyLock<Regex> = LazyLock::new(|| {
 static SENTENCE_SPLIT: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"[.!?。]\s+").expect("valid regex"));
 
+/// 문장 안에서 날짜로 보이는 (월, 일) 쌍을 모두 찾는다. 연도는 무시한다.
+pub fn month_day_pairs(text: &str) -> Vec<(u32, u32)> {
+    let bytes = text.as_bytes();
+    let mut out = Vec::new();
+    for caps in DATE_RE.captures_iter(text) {
+        let m = caps.get(0).expect("whole match");
+        let before = m.start().checked_sub(1).map(|i| bytes[i]);
+        let after = bytes.get(m.end()).copied();
+        if before.is_some_and(|b| b.is_ascii_digit() || b == b'/')
+            || after.is_some_and(|b| b.is_ascii_digit() || b == b'/')
+        {
+            continue;
+        }
+        let num = |name: &str| caps.name(name).and_then(|v| v.as_str().parse::<u32>().ok());
+        let pair = if num("y").is_some() {
+            (num("m1"), num("d1"))
+        } else if num("m2").is_some() {
+            (num("m2"), num("d2"))
+        } else {
+            (num("m3"), num("d3"))
+        };
+        if let (Some(mo), Some(d)) = pair {
+            out.push((mo, d));
+        }
+    }
+    out
+}
+
 /// LLM 없이 정규식만으로 공지에서 날짜를 뽑는다.
 pub fn extract(ann: &Announcement) -> Vec<Item> {
     let mut out = Vec::new();

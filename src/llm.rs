@@ -261,14 +261,22 @@ where
     }
 }
 
+/// blocking 클라이언트는 tokio 런타임 안에서 만들면 패닉하므로,
+/// 처음 쓰는 순간(spawn_blocking 스레드)에 한 번만 만든다.
+fn llm_client() -> &'static reqwest::blocking::Client {
+    static CLIENT: std::sync::OnceLock<reqwest::blocking::Client> = std::sync::OnceLock::new();
+    CLIENT.get_or_init(|| {
+        reqwest::blocking::Client::builder()
+            .timeout(Duration::from_secs(40))
+            .build()
+            .expect("http client")
+    })
+}
+
 /// 실제 네트워크 전송 함수. 오류 메시지에 키를 넣지 않는다.
 pub fn http_transport() -> impl Fn(&LlmRequest) -> Result<String, String> + Send + Sync + Clone {
-    let client = reqwest::blocking::Client::builder()
-        .timeout(Duration::from_secs(40))
-        .build()
-        .expect("http client");
     move |req: &LlmRequest| {
-        let resp = client
+        let resp = llm_client()
             .post(&req.url)
             .bearer_auth(&req.api_key)
             .json(&req.body)

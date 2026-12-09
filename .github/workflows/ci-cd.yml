@@ -28,7 +28,8 @@ jobs:
   #    PR에서는 빌드/배포하지 않는다.
   build:
     needs: test
-    if: github.event_name != 'pull_request'
+    # main에 push된 것만 빌드·배포 (다른 브랜치 수동 실행으로 운영 컨테이너가 바뀌지 않게)
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: self-hosted
     defaults:
       run:
@@ -47,6 +48,10 @@ jobs:
   deploy:
     needs: build
     runs-on: self-hosted
+    # 배포는 브랜치와 상관없이 한 번에 하나만
+    concurrency:
+      group: dueboard-deploy
+      cancel-in-progress: false
     env:
       TAG: ${{ github.sha }}
       HOST_PORT: ${{ vars.HOST_PORT || '8080' }}
