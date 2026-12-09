@@ -175,14 +175,22 @@ where
     Some((items, announcements))
 }
 
+/// blocking 클라이언트는 tokio 런타임 안에서 만들면 패닉하므로,
+/// 처음 쓰는 순간(spawn_blocking 스레드)에 한 번만 만든다.
+fn fetch_client() -> &'static reqwest::blocking::Client {
+    static CLIENT: std::sync::OnceLock<reqwest::blocking::Client> = std::sync::OnceLock::new();
+    CLIENT.get_or_init(|| {
+        reqwest::blocking::Client::builder()
+            .timeout(StdDuration::from_secs(30))
+            .build()
+            .expect("http client")
+    })
+}
+
 /// 실제 네트워크 fetch. 토큰은 Authorization 헤더로만 보낸다.
 pub fn http_fetch() -> impl Fn(&FetchRequest) -> Result<String, String> + Send + Sync + Clone {
-    let client = reqwest::blocking::Client::builder()
-        .timeout(StdDuration::from_secs(30))
-        .build()
-        .expect("http client");
     move |req: &FetchRequest| {
-        let mut rb = client.get(&req.url);
+        let mut rb = fetch_client().get(&req.url);
         if let Some(t) = &req.token {
             rb = rb.bearer_auth(t);
         }
